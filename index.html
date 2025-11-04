@@ -1,197 +1,247 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>PDC — Espalda</title>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>PDC — BG + Masks fijas (top/bottom)</title>
 <style>
-  :root { --border:#e5e7eb; --ink:#111827; --muted:#6b7280; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--ink); background:#fff; }
-  header { display:flex; gap:.75rem; align-items:center; padding:.75rem 1rem; border-bottom:1px solid var(--border); position:sticky; top:0; background:#fff; z-index:10; }
-  h1 { margin:0; font-size:1rem; letter-spacing:.2px; }
-  .btn { border:1px solid var(--border); background:#f8fafc; padding:.4rem .7rem; border-radius:.5rem; cursor:pointer; font-size:.9rem; }
-  .hint { color:var(--muted); font-size:.85rem; }
-  main { padding:1rem; height:calc(100vh - 56px); }
-  svg { width:100%; height:100%; border:1px solid var(--border); border-radius:.75rem; background:#fff; display:block; }
-  /* guiado visual */
-  #outline path { stroke:#111827; stroke-opacity:.35; stroke-width:3; fill:none; }
-  #zones #back { fill:#111827; fill-opacity:.06; } /* zona activa suave */
-  #pivot { fill:transparent; stroke:#111827; stroke-opacity:.35; }
-  .overlay { fill:none; stroke:#111827; stroke-opacity:.15; stroke-dasharray:6 6; }
+  :root{ --border:#e5e7eb; --ink:#111827; --hint:#6b7280; --tint: rgba(72,89,120,.28); }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#fff}
+  header{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.75rem 1rem;border-bottom:1px solid var(--border);position:sticky;top:0;background:#fff;z-index:10}
+  h1{margin:0;font-size:1rem}
+  .btn{border:1px solid var(--border);background:#f8fafc;padding:.4rem .7rem;border-radius:.5rem;cursor:pointer;font-size:.9rem}
+  .hint{color:var(--hint);font-size:.85rem}
+  main{padding:1rem;height:calc(100vh - 64px)}
+  .board{position:relative;height:100%;width:100%;border:1px solid var(--border);border-radius:.75rem;overflow:hidden;background:#fff}
+
+  /* BG centrado tipo contain (no se estira más que viewport) */
+  .fitbox{position:absolute;inset:0;display:grid;place-items:center}
+  #bg{max-width:90vw;max-height:80vh;object-fit:contain;display:block}
+
+  /* Pane enmascarado: su tamaño = tamaño de la mask (natural) escalada por el factor del BG */
+  .pane{position:absolute;pointer-events:auto;
+        mask-repeat:no-repeat;mask-position:left top;mask-size:100% 100%;
+        -webkit-mask-repeat:no-repeat;-webkit-mask-position:left top;-webkit-mask-size:100% 100%;
+        /* usamos luminancia para JPEG (blanco = visible, negro = oculto) */
+        mask-mode:luminance; -webkit-mask-composite:source-over; }
+  .pane .tint{position:absolute;left:0;top:0;width:100%;height:100%;background:var(--tint);pointer-events:none}
+
+  /* Tattoo dentro del pane */
+  .wrap{position:absolute;left:0;top:0;transform-origin:center center;touch-action:none}
+  .wrap img{display:block;max-width:none;max-height:none;user-select:none;pointer-events:none}
+
+  /* Toggle de región */
+  .seg{display:flex;border:1px solid var(--border);border-radius:.5rem;overflow:hidden}
+  .seg button{border:0;background:#f8fafc;padding:.4rem .7rem;cursor:pointer}
+  .seg button.active{background:#111827;color:#fff}
 </style>
 </head>
 <body>
 <header>
-  <h1>Prueba — Vista ESPALDA</h1>
-  <label class="btn">Subir imagen<input id="file" type="file" accept="image/*" hidden></label>
-  <button id="center" class="btn">Centrar</button>
-  <span class="hint">Arrastrá (mover) · Rueda (zoom) · Doble click (centrar)</span>
+  <h1>PDC — Máscara fija por región</h1>
+  <label class="btn">Subir tatuaje<input id="tatInput" type="file" accept="image/*" hidden></label>
+  <div class="seg" id="seg">
+    <button data-target="m1" class="active">Espalda</button>
+    <button data-target="m2">Glúteos</button>
+  </div>
+  <button id="centerBtn" class="btn">Centrar</button>
+  <span class="hint">Arrastrá (pane activo) · Rueda (zoom)</span>
 </header>
 
 <main>
-  <!-- Escena 1000×1500 -->
-  <svg id="stage" viewBox="0 0 1000 1500" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <!-- recorte por espalda en coordenadas "userSpaceOnUse" (más simple) -->
-      <clipPath id="clipBack" clipPathUnits="userSpaceOnUse">
-        <path id="clipBackPath"
-          d="M 310 380 C 380 330, 620 330, 690 380
-             L 710 940 C 640 1030, 360 1030, 290 940 Z"/>
-      </clipPath>
-    </defs>
+  <div class="board" id="board">
+    <div class="fitbox"><img id="bg" src="bg.png" alt="BG"/></div>
 
-    <!-- Capa maniquí (contexto) -->
-    <g id="mannequin">
-      <!-- contorno simplificado de espalda + glúteos, hombros, cabeza -->
-      <g id="outline">
-        <path d="M500 240
-                 C 470 240, 430 250, 400 270
-                 C 355 300, 320 350, 320 410
-                 L 320 920
-                 C 320 980, 365 1040, 430 1080
-                 C 470 1105, 530 1105, 570 1080
-                 C 635 1040, 680 980, 680 920
-                 L 680 410
-                 C 680 350, 645 300, 600 270
-                 C 570 250, 530 240, 500 240 Z"/>
-        <!-- piernas esbozadas para contexto -->
-        <path d="M430 1080 L430 1450 M570 1080 L570 1450"/>
-        <!-- cuello/cabeza -->
-        <path d="M470 240 L470 200 C470 180, 530 180, 530 200 L530 240"/>
-        <path d="M470 200
-                 C470 160, 530 160, 530 200
-                 C530 240, 470 240, 470 200 Z"/>
-      </g>
+    <!-- Pane ESPALDA (anclado top-left del BG) -->
+    <div id="paneM1" class="pane" aria-label="mask espalda">
+      <div class="tint"></div>
+      <div class="wrap"><img id="tat1" alt=""></div>
+    </div>
 
-      <!-- zonas (sólo usamos #back para resaltar/pegar clip) -->
-      <g id="zones">
-        <path id="back"
-          d="M 310 380 C 380 330, 620 330, 690 380
-             L 710 940 C 640 1030, 360 1030, 290 940 Z"/>
-      </g>
-    </g>
-
-    <!-- Grupo recortado: todo lo de adentro se recorta por la espalda -->
-    <g id="work" clip-path="url(#clipBack)">
-      <!-- imagen del usuario -->
-      <image id="img" href="" x="350" y="600" width="300" height="300"
-             style="transform-origin: 500px 750px;"></image>
-      <!-- marco guía opcional de la imagen -->
-      <rect id="imgBox" class="overlay" x="350" y="600" width="300" height="300" />
-    </g>
-
-    <!-- pivote visual del transform -->
-    <circle id="pivot" cx="500" cy="750" r="6"/>
-  </svg>
+    <!-- Pane GLÚTEOS (anclado bottom-left del BG) -->
+    <div id="paneM2" class="pane" aria-label="mask glúteos">
+      <div class="tint"></div>
+      <div class="wrap"><img id="tat2" alt=""></div>
+    </div>
+  </div>
 </main>
 
 <script>
-  // --- referencias
-  const stage = document.getElementById('stage');
-  const file  = document.getElementById('file');
-  const img   = document.getElementById('img');
-  const imgBox= document.getElementById('imgBox');
-  const pivot = document.getElementById('pivot');
-  const backPath = document.getElementById('back');          // para test de punto dentro
-  const clipPath = document.getElementById('clipBackPath');  // path usado en clip
-  const btnCenter = document.getElementById('center');
+(function(){
+  const board = document.getElementById('board');
+  const bgImg = document.getElementById('bg');
+  const seg = document.getElementById('seg');
+  const centerBtn = document.getElementById('centerBtn');
+  const tatInput = document.getElementById('tatInput');
 
-  // estado simple
-  const state = {
-    x: 500, y: 750, scale: 0.7
+  const paneM1 = document.getElementById('paneM1');
+  const paneM2 = document.getElementById('paneM2');
+  const wrap1 = paneM1.querySelector('.wrap');
+  const wrap2 = paneM2.querySelector('.wrap');
+  const img1  = document.getElementById('tat1');
+  const img2  = document.getElementById('tat2');
+
+  let active = 'm1';
+  seg.addEventListener('click', e=>{
+    if(e.target.tagName!=='BUTTON') return;
+    seg.querySelectorAll('button').forEach(b=>b.classList.remove('active'));
+    e.target.classList.add('active');
+    active = e.target.dataset.target;
+  });
+
+  // Estado por pane
+  const S = {
+    m1: { cx:0, cy:0, scale:1, iw:0, ih:0, dragging:false, last:{x:0,y:0} },
+    m2: { cx:0, cy:0, scale:1, iw:0, ih:0, dragging:false, last:{x:0,y:0} }
   };
 
-  // utils: screen->svg coords
-  function toSvgPoint(evt){
-    const pt = stage.createSVGPoint();
-    pt.x = evt.clientX; pt.y = evt.clientY;
-    return pt.matrixTransform(stage.getScreenCTM().inverse());
+  // Cargamos las MASKS desde archivos locales
+  const mask1 = new Image(); mask1.src = 'tat1.jpeg'; // ESPALDA
+  const mask2 = new Image(); mask2.src = 'tat2.jpeg'; // GLÚTEOS
+  let mask1Natural = { w:0, h:0 }, mask2Natural = { w:0, h:0 };
+  let bgNatural = { w:0, h:0 };
+
+  mask1.onload = ()=>{ mask1Natural = { w: mask1.naturalWidth, h: mask1.naturalHeight }; syncPanesToBG(); };
+  mask2.onload = ()=>{ mask2Natural = { w: mask2.naturalWidth, h: mask2.naturalHeight }; syncPanesToBG(); };
+
+  // Al cargar el BG, registramos su tamaño natural y recalculamos
+  if (bgImg.complete) initBG();
+  bgImg.addEventListener('load', initBG);
+  function initBG(){
+    const tmp = new Image(); tmp.onload = ()=>{ bgNatural = { w: tmp.naturalWidth, h: tmp.naturalHeight }; syncPanesToBG(); };
+    tmp.src = bgImg.currentSrc || bgImg.src;
   }
 
-  // mover manteniendo el centro dentro del path "back"
-  function tryMove(dx, dy){
-    const nx = state.x + dx;
-    const ny = state.y + dy;
-    if (isInsideBack(nx, ny)) {
-      state.x = nx; state.y = ny;
-      apply();
+  // Escala y posiciona cada pane para que NUNCA supere al BG
+  function syncPanesToBG(){
+    if (!bgNatural.w || !bgNatural.h) return;
+    const bgB = bgImg.getBoundingClientRect();
+    const boardB = board.getBoundingClientRect();
+
+    const s = bgB.width / bgNatural.w; // mismo factor de ancho → calce perfecto
+    const left = bgB.left - boardB.left;
+    const top  = bgB.top  - boardB.top;
+    const bottom = top + bgB.height;
+
+    // ----- ESPALDA (top-left) -----
+    if (mask1Natural.w && mask1Natural.h){
+      const mw = mask1Natural.w * s;
+      const mh = mask1Natural.h * s;
+      paneM1.style.left = `${left}px`;
+      paneM1.style.top  = `${top}px`;
+      paneM1.style.width = `${mw}px`;
+      paneM1.style.height= `${mh}px`;
+      paneM1.style.maskImage = `url(${mask1.src})`;
+      paneM1.style.webkitMaskImage = `url(${mask1.src})`;
+      if (S.m1.cx===0 && S.m1.cy===0){ S.m1.cx = mw/2; S.m1.cy = mh/2; }
+      applyPane('m1');
+    }
+
+    // ----- GLÚTEOS (bottom-left) -----
+    if (mask2Natural.w && mask2Natural.h){
+      const mw = mask2Natural.w * s;
+      const mh = mask2Natural.h * s;
+      paneM2.style.left = `${left}px`;
+      paneM2.style.top  = `${bottom - mh}px`;
+      paneM2.style.width = `${mw}px`;
+      paneM2.style.height= `${mh}px`;
+      paneM2.style.maskImage = `url(${mask2.src})`;
+      paneM2.style.webkitMaskImage = `url(${mask2.src})`;
+      if (S.m2.cx===0 && S.m2.cy===0){ S.m2.cx = mw/2; S.m2.cy = mh/2; }
+      applyPane('m2');
     }
   }
 
-  // testea si (x,y) está dentro del relleno de la región espalda
-  function isInsideBack(x, y){
-    // usamos el path del clip (mismo d que #back)
-    if (!clipPath.isPointInFill) return true; // fallback
-    const pt = stage.createSVGPoint();
-    pt.x = x; pt.y = y;
-    return clipPath.isPointInFill(pt);
+  // Subida del tatuaje (mismo para ambas regiones)
+  tatInput.addEventListener('change', e=>{
+    const f=e.target.files?.[0]; if(!f) return;
+    const url=URL.createObjectURL(f);
+    [img1,img2].forEach(img=>{
+      img.src = url;
+      img.onload = ()=>{
+        const iw = img.naturalWidth || 600;
+        const ih = img.naturalHeight || 600;
+        const which = (img===img1) ? 'm1' : 'm2';
+        const pane = (which==='m1') ? paneM1 : paneM2;
+        const baseW = Math.max(60, (pane.clientWidth || 300) * 0.30);
+        S[which].iw = iw; S[which].ih = ih; S[which].scale = baseW / iw;
+        S[which].cx = pane.clientWidth/2; S[which].cy = pane.clientHeight/2;
+        applyPane(which);
+      };
+    });
+  });
+
+  // Dibuja una región
+  function applyPane(which){
+    const pane = (which==='m1') ? paneM1 : paneM2;
+    const wrap = (which==='m1') ? wrap1 : wrap2;
+    const img  = (which==='m1') ? img1  : img2;
+    const st = S[which];
+    if (!pane.clientWidth || !img.src) return;
+
+    const drawW = st.iw * st.scale;
+    const drawH = st.ih * st.scale;
+    const left = st.cx - drawW/2;
+    const top  = st.cy - drawH/2;
+    wrap.style.transform = `translate(${left}px, ${top}px)`;
+    img.style.width = drawW + 'px';
+    img.style.height= drawH + 'px';
   }
 
-  function apply(){
-    // aplicamos transform a todo el grupo recortado
-    const t = `translate(${state.x-500}px, ${state.y-750}px) scale(${state.scale})`;
-    document.getElementById('work').style.transform = t;
-
-    // actualizar UI (pivot y caja)
-    pivot.setAttribute('cx', state.x);
-    pivot.setAttribute('cy', state.y);
-
-    const w0 = Number(img.getAttribute('width'));
-    const h0 = Number(img.getAttribute('height'));
-    const ix = 500 - w0/2, iy = 750 - h0/2;
-    img.setAttribute('x', ix);
-    img.setAttribute('y', iy);
-    imgBox.setAttribute('x', ix);
-    imgBox.setAttribute('y', iy);
-    imgBox.setAttribute('width', w0);
-    imgBox.setAttribute('height', h0);
-    // transform-origin de la imagen (centro)
-    img.style.transformOrigin = `${500}px ${750}px`;
+  // Clamp del centro al rect del pane
+  function clamp(which, dx, dy){
+    const pane = (which==='m1') ? paneM1 : paneM2;
+    const st = S[which];
+    let nx = st.cx + dx, ny = st.cy + dy;
+    nx = Math.max(0, Math.min(pane.clientWidth, nx));
+    ny = Math.max(0, Math.min(pane.clientHeight, ny));
+    st.cx = nx; st.cy = ny;
   }
 
-  // carga de imagen
-  file.addEventListener('change', (e)=>{
-    const f = e.target.files?.[0];
-    if(!f) return;
-    const url = URL.createObjectURL(f);
-    img.setAttribute('href', url);
-    state.x = 500; state.y = 750; state.scale = 0.7;
-    apply();
+  // Interacción en panes (solo activo)
+  [paneM1, paneM2].forEach(p=>{
+    p.addEventListener('pointerdown', e=>{
+      const which = (p===paneM1)?'m1':'m2';
+      if (which!==active) return;
+      S[which].dragging = true; S[which].last = {x:e.clientX, y:e.clientY};
+      p.setPointerCapture(e.pointerId);
+    });
+    p.addEventListener('pointermove', e=>{
+      const which = (p===paneM1)?'m1':'m2';
+      if (which!==active || !S[which].dragging) return;
+      const dx = e.clientX - S[which].last.x;
+      const dy = e.clientY - S[which].last.y;
+      S[which].last = {x:e.clientX, y:e.clientY};
+      clamp(which, dx, dy);
+      applyPane(which);
+    });
+    ['pointerup','pointercancel','pointerleave'].forEach(ev=>p.addEventListener(ev, ()=>{
+      const which = (p===paneM1)?'m1':'m2'; S[which].dragging=false;
+    }));
+    p.addEventListener('wheel', e=>{
+      const which = (p===paneM1)?'m1':'m2';
+      if (which!==active) return;
+      const img = (which==='m1')?img1:img2; if(!img.src) return;
+      e.preventDefault();
+      const z = Math.exp(-e.deltaY*0.0015);
+      S[which].scale = Math.max(0.1, Math.min(4, S[which].scale * z));
+      applyPane(which);
+    }, {passive:false});
   });
 
-  // drag
-  let dragging=false, last=null;
-  stage.addEventListener('pointerdown', (e)=>{
-    dragging = true; last = toSvgPoint(e);
-    stage.setPointerCapture(e.pointerId);
+  // Centrar en pane activo
+  centerBtn.addEventListener('click', ()=>{
+    const which = active;
+    const pane = (which==='m1') ? paneM1 : paneM2;
+    S[which].cx = pane.clientWidth/2; S[which].cy = pane.clientHeight/2;
+    applyPane(which);
   });
-  stage.addEventListener('pointermove', (e)=>{
-    if(!dragging) return;
-    const p = toSvgPoint(e);
-    const dx = p.x - last.x, dy = p.y - last.y;
-    last = p;
-    tryMove(dx, dy);
-  });
-  stage.addEventListener('pointerup', ()=> dragging=false);
-  stage.addEventListener('pointercancel', ()=> dragging=false);
 
-  // zoom con rueda (centrado en el pivot actual)
-  stage.addEventListener('wheel', (e)=>{
-    e.preventDefault();
-    const z = Math.exp(-e.deltaY * 0.0015);
-    const newScale = Math.max(0.2, Math.min(2.5, state.scale * z));
-    state.scale = newScale;
-    apply();
-  }, {passive:false});
+  // Re-sync al redimensionar (recalcula escalado para que NUNCA exceda el BG)
+  window.addEventListener('resize', syncPanesToBG);
 
-  // centrar rápido
-  function center() { state.x=500; state.y=750; state.scale=0.7; apply(); }
-  btnCenter.addEventListener('click', center);
-  stage.addEventListener('dblclick', center);
-
-  // init
-  apply();
+})();
 </script>
 </body>
 </html>
